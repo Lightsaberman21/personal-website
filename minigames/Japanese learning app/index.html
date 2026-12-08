@@ -1,0 +1,54 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Kana Dojo — Hiragana &amp; Katakana Trainer</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Klee+One:wght@400;600&family=Noto+Sans+JP:wght@400;700&family=Shippori+Mincho:wght@500;700&family=Yuji+Syuku&family=Zen+Maru+Gothic:wght@400;500;700&display=swap">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<section id="gate" class="gate" aria-label="Password login">
+  <form id="gate-form" class="gate-form" novalidate>
+    <input id="gate-pass" class="gate-input" type="password" placeholder="Password" autocomplete="current-password" aria-label="Password" required>
+    <button type="submit" class="gate-btn">Enter</button>
+    <p id="gate-err" class="gate-err" role="alert"></p>
+  </form>
+</section>
+
+<div id="app-shell" class="wrap" hidden>
+  <header class="topbar">
+    <div class="brand">
+      <h1><span id="brand-kana" aria-hidden="true">あ</span>Kana Dojo</h1>
+    </div>
+    <div class="top-controls">
+      <div class="seg" role="group" aria-label="Writing system">
+        <button data-act="script" data-v="h">Hiragana</button>
+        <button data-act="script" data-v="k">Katakana</button>
+      </div>
+      <button class="icon-btn" data-act="theme-quick" id="theme-btn" aria-label="Toggle color theme" title="Toggle light/dark theme">☀</button>
+      <button class="icon-btn" data-act="open-settings" aria-label="Settings" title="Settings &amp; data">⚙</button>
+    </div>
+  </header>
+
+  <nav class="nav-row" aria-label="Study mode">
+    <div class="seg nav-seg" role="group" aria-label="Mode">
+      <button data-act="tab" data-v="study">Study</button>
+      <button data-act="tab" data-v="words">Words</button>
+      <button data-act="tab" data-v="learn">Table</button>
+      <button data-act="tab" data-v="quiz">Quiz</button>
+    </div>
+    <div id="today-pill" class="today-pill" aria-live="polite"></div>
+  </nav>
+
+  <main id="app" aria-live="polite"></main>
+</div>
+
+<div id="modal-root" class="modal-root" hidden></div>
+
+<script src="data.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
