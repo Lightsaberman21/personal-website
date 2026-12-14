@@ -229,7 +229,7 @@
     tableDraw: false,       // writing pad open in Table
     tableGhost: true,       // ghost outline in Table pad
     qRows: new Set([0, 1]), // Quiz selected rows
-    qMode: 'k2r',           // 'k2r' | 'r2k' | 'type' | 'listen' | 'cross'
+    qMode: 'k2r',           // 'k2r' | 'r2k' | 'type' | 'listen' | 'draw' | 'cross'
     qCount: 10,             // 10 | 20 | 'all' | 'endless'
     wordFilter: 'learned',  // 'learned' | 'basic' | 'voiced' | 'combos' | 'all'
     wordMode: 'type',       // 'type' | 'mc' | 'browse'
@@ -524,7 +524,7 @@
     const it = currentItem();
     if (!q || !it) return;
     if (it.type === 'kana') {
-      q.opts = it.mode === 'type' ? null : makeKanaOptions(it.cell, it.mode, q.pool);
+      q.opts = it.mode === 'type' || it.mode === 'draw' ? null : makeKanaOptions(it.cell, it.mode, q.pool);
       if (it.mode === 'listen' || (store.prefs.autoPlay && (it.mode === 'k2r' || it.mode === 'type'))) {
         say(ch(it.cell));
       }
@@ -549,6 +549,8 @@
         if (m === 'type') {
           const clean = String(rawVal).trim().toLowerCase();
           ok = acceptedRomaji(c).includes(clean);
+        } else if (m === 'draw') {
+          ok = drawingMatchesKana(ch(c), c.group === 'yoon');
         } else {
           ok = rawVal === rightLabel;
         }
@@ -632,6 +634,7 @@
       type: 'Typing',
       listen: 'Listening',
       cross: 'Cross-script',
+      draw: 'Writing',
       mc: 'Word reading'
     }[m] || 'Practice';
   }
@@ -907,6 +910,127 @@
       </div>`;
   }
 
+  function quizDrawingHTML() {
+    return `
+      <div class="draw-box quiz-draw-box">
+        <div class="small-mute">Draw the kana below. A local shape comparison checks your drawing; handwriting styles may vary.</div>
+        <div class="canvas-wrap">
+          <div class="canvas-grid" aria-hidden="true"></div>
+          <canvas id="draw-canvas" class="draw-canvas" aria-label="Kana drawing quiz canvas"></canvas>
+        </div>
+        <div class="draw-tools">
+          <button class="btn sm" data-act="draw-undo">Undo</button>
+          <button class="btn sm" data-act="draw-clear">Clear</button>
+          <button class="btn pri sm" data-act="draw-check">Check drawing</button>
+        </div>
+        <p id="draw-status" class="small-mute" role="status"></p>
+      </div>`;
+  }
+
+  function drawingMatchesKana(kanaText, isYoon) {
+    if (!canvasState.strokes.length) return false;
+
+    const size = 96;
+    const padding = 12;
+    const maxGlyphSize = size - padding * 2;
+    const toMask = source => {
+      const sourceCtx = source.getContext('2d');
+      const { data } = sourceCtx.getImageData(0, 0, source.width, source.height);
+      let minX = source.width;
+      let minY = source.height;
+      let maxX = -1;
+      let maxY = -1;
+      const points = [];
+      for (let y = 0; y < source.height; y++) {
+        for (let x = 0; x < source.width; x++) {
+          if (data[(y * source.width + x) * 4 + 3] < 32) continue;
+          points.push([x, y]);
+          minX = Math.min(minX, x);
+          minY = Math.min(minY, y);
+          maxX = Math.max(maxX, x);
+          maxY = Math.max(maxY, y);
+        }
+      }
+      if (!points.length) return [];
+
+      const scale = maxGlyphSize / Math.max(maxX - minX + 1, maxY - minY + 1);
+      const offsetX = (size - (maxX - minX + 1) * scale) / 2;
+      const offsetY = (size - (maxY - minY + 1) * scale) / 2;
+      const mask = new Uint8Array(size * size);
+      points.forEach(([x, y]) => {
+        const nx = Math.min(size - 1, Math.floor(offsetX + (x - minX) * scale));
+        const ny = Math.min(size - 1, Math.floor(offsetY + (y - minY) * scale));
+        mask[ny * size + nx] = 1;
+      });
+      return mask;
+    };
+
+    const drawing = document.createElement('canvas');
+    drawing.width = size;
+    drawing.height = size;
+    const drawingCtx = drawing.getContext('2d');
+    const strokePoints = canvasState.strokes.flat();
+    const minX = Math.min(...strokePoints.map(point => point.x));
+    const minY = Math.min(...strokePoints.map(point => point.y));
+    const maxX = Math.max(...strokePoints.map(point => point.x));
+    const maxY = Math.max(...strokePoints.map(point => point.y));
+    const scale = maxGlyphSize / Math.max(maxX - minX || 1, maxY - minY || 1);
+    drawingCtx.strokeStyle = '#000';
+    drawingCtx.lineWidth = Math.max(2, 8 * scale);
+    drawingCtx.lineCap = 'round';
+    drawingCtx.lineJoin = 'round';
+    canvasState.strokes.forEach(stroke => {
+      if (!stroke.length) return;
+      drawingCtx.beginPath();
+      drawingCtx.moveTo(padding + (stroke[0].x - minX) * scale, padding + (stroke[0].y - minY) * scale);
+      stroke.slice(1).forEach(point => {
+        drawingCtx.lineTo(padding + (point.x - minX) * scale, padding + (point.y - minY) * scale);
+      });
+      drawingCtx.stroke();
+    });
+
+    const reference = document.createElement('canvas');
+    reference.width = size;
+    reference.height = size;
+    const referenceCtx = reference.getContext('2d');
+    const jpFont = getComputedStyle(document.documentElement).getPropertyValue('--jp-font').trim();
+    referenceCtx.fillStyle = '#000';
+    referenceCtx.font = `${isYoon ? 64 : 88}px ${jpFont}`;
+    referenceCtx.textAlign = 'center';
+    referenceCtx.textBaseline = 'middle';
+    referenceCtx.fillText(kanaText, size / 2, size / 2);
+
+    const userMask = toMask(drawing);
+    const referenceMask = toMask(reference);
+    const coverage = (source, target) => {
+      let count = 0;
+      let matched = 0;
+      const tolerance = 9;
+      for (let y = 0; y < size; y++) {
+        for (let x = 0; x < size; x++) {
+          if (!source[y * size + x]) continue;
+          count++;
+          let found = false;
+          for (let dy = -tolerance; dy <= tolerance && !found; dy++) {
+            for (let dx = -tolerance; dx <= tolerance; dx++) {
+              if (dx * dx + dy * dy > tolerance * tolerance) continue;
+              const nx = x + dx;
+              const ny = y + dy;
+              if (nx >= 0 && nx < size && ny >= 0 && ny < size && target[ny * size + nx]) {
+                found = true;
+                break;
+              }
+            }
+          }
+          if (found) matched++;
+        }
+      }
+      return count ? matched / count : 0;
+    };
+    const similarity = (coverage(userMask, referenceMask) + coverage(referenceMask, userMask)) / 2;
+    return similarity >= 0.56;
+  }
+
   // ---------- Shared UI Helpers ----------
   function segHTML(act, opts, cur) {
     return `<div class="seg">${opts.map(([v, l]) =>
@@ -1149,13 +1273,17 @@
         promptHTML = `
           <div class="small-mute center">Match this ${NAMES[src]} to ${NAMES[S.script]}</div>
           <div class="q${isYoon ? ' yoon-q' : ''}">${esc(c[src])}</div>`;
+      } else if (m === 'draw') {
+        promptHTML = `<div class="q rq">${esc(c.r)}</div>`;
       } else {
         promptHTML = `
           ${canSay ? '<div class="audio-center"><button class="icon" data-act="sayq" aria-label="Listen" title="Listen (R)">🔊</button></div>' : ''}
           <div class="q${isYoon ? ' yoon-q' : ''}">${esc(ch(c))}</div>`;
       }
 
-      if (m === 'type') {
+      if (m === 'draw') {
+        inputHTML = quizDrawingHTML();
+      } else if (m === 'type') {
         inputHTML = `
           <div class="typ">
             <input id="ans" class="inp" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" placeholder="Type romaji (e.g. ka)" ${a ? `disabled value="${esc(a.pick)}"` : ''}>
@@ -1499,6 +1627,7 @@
       ['k2r', 'Pick romaji'],
       ['r2k', 'Pick kana'],
       ['type', 'Type romaji'],
+      ['draw', 'Draw kana'],
       ['cross', `${NAMES[otherScript()]} → ${NAMES[S.script]}`]
     ];
     if (canSay) modeOpts.splice(3, 0, ['listen', 'Listen → kana']);
@@ -1631,7 +1760,8 @@
     $('#app').innerHTML = html;
 
     // Mount drawing canvas if open
-    if ((S.tab === 'study' && S.study && S.study.showDraw) || (S.tab === 'learn' && S.pick && S.tableDraw)) {
+    const drawQuiz = S.quiz && !S.quiz.done && !S.quiz.answered && currentItem() && currentItem().type === 'kana' && currentItem().mode === 'draw';
+    if (drawQuiz || (S.tab === 'study' && S.study && S.study.showDraw) || (S.tab === 'learn' && S.pick && S.tableDraw)) {
       mountDrawingPad(false);
     }
 
@@ -1874,6 +2004,14 @@
       case 'draw-clear':
         canvasState.strokes = [];
         redrawCanvas();
+        return;
+      case 'draw-check':
+        if (!canvasState.strokes.length) {
+          const status = $('#draw-status');
+          if (status) status.textContent = 'Draw the kana before checking.';
+          return;
+        }
+        submitAnswer('drawing', false);
         return;
       case 'draw-ghost': {
         if (S.tab === 'study' && S.study) S.study.showGhost = !S.study.showGhost;
