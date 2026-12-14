@@ -876,6 +876,25 @@ select:focus-visible {
   gap: 8px;
 }
 
+.quiz-draw-box {
+  margin-top: 0;
+}
+
+.quiz-draw-box .canvas-wrap {
+  width: min(100%, 300px);
+  height: auto;
+  aspect-ratio: 1;
+}
+
+.quiz-draw-box .draw-canvas {
+  touch-action: none;
+}
+
+#draw-status {
+  min-height: 1.45em;
+  margin: 8px 0 0;
+}
+
 /* Kana Table & Detail Panel */
 .detail {
   display: flex;
